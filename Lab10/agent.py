@@ -27,8 +27,8 @@ from google.genai import errors, types
 # 設定：填入實際接線的腳位（BOARD 編號，同 Lab3）
 # 腳位為 None 時為模擬模式，只印出動作
 # ============================================================
-LED_PIN = None      # 例如 11
-BUZZER_PIN = None   # 例如 12
+LED_PIN = 3      # 例如 11
+BUZZER_PIN = 8   # 例如 12
 MODEL = "gemini-3.5-flash-lite"
 
 SYSTEM_INSTRUCTION = """你是控制樹莓派的助理，用繁體中文簡短回答。
@@ -163,7 +163,7 @@ def blink_led(times: int) -> dict:
     return {"blinked": times}
 
 
-TOOLS = [set_led, beep, morse, get_pi_status, get_weather, blink_led]
+TOOLS = [set_led, beep, morse, get_pi_status, blink_led]
 FIX = "沒有適合的工具可以取得需要的資料時，就說做不到，不要拿其他工具的數值代替。"
 
 
