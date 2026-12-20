@@ -11,6 +11,8 @@ Lab5 的 LLM 只做 on / off 分類；Lab10 把工具（Python 函式）提供�
     python agent.py
 """
 import os
+import argparse
+from pathlib import Path
 import time
 import json
 import urllib.parse
@@ -52,7 +54,12 @@ if not SIMULATE:
 
 def log(text):
     """印出工具呼叫紀錄"""
+    if TRACE is not None:
+        TRACE.append(text)
     print(f"  🔧 {text}")
+
+
+TRACE = None
 
 
 # ============================================================
@@ -109,6 +116,9 @@ def morse(text: str) -> dict:
 
 def get_pi_status() -> dict:
     """讀取樹莓派目前的 CPU 溫度（攝氏）和 CPU 負載。"""
+    if not Path("/sys/class/thermal/thermal_zone0/temp").is_file() or not hasattr(os, "getloadavg"):
+        log("get_pi_status() → 無法讀取感測器")
+        return {"error": "無法讀取 CPU 溫度，請在樹莓派執行。"}
     with open("/sys/class/thermal/thermal_zone0/temp") as f:
         temp = round(int(f.read()) / 1000, 1)
     load = round(os.getloadavg()[0], 2)
@@ -137,7 +147,63 @@ def get_weather(city: str) -> dict:
 
 # Lab10-2：新增的工具加入這個清單
 #          控制 GPIO 的程式放在 if not SIMULATE: 裡面（模擬模式時跳過）
-TOOLS = [set_led, beep, morse, get_pi_status, get_weather]
+def blink_led(times: int) -> dict:
+    """讓 LED 閃爍 times 次（1～10 次），每次亮 0.3 秒、暗 0.3 秒，最後熄滅。"""
+    times = max(1, min(int(times), 10))
+    log(f"blink_led(times={times})")
+    if not SIMULATE:
+        try:
+            for _ in range(times):
+                GPIO.output(LED_PIN, GPIO.HIGH)
+                time.sleep(0.3)
+                GPIO.output(LED_PIN, GPIO.LOW)
+                time.sleep(0.3)
+        finally:
+            GPIO.output(LED_PIN, GPIO.LOW)
+    return {"blinked": times}
+
+
+TOOLS = [set_led, beep, morse, get_pi_status, get_weather, blink_led]
+FIX = "沒有適合的工具可以取得需要的資料時，就說做不到，不要拿其他工具的數值代替。"
+
+
+def experiment(client):
+    """每題建立新對話，逐筆存檔。中斷後可續跑。"""
+    global TRACE
+    path = Path("lab10_results.json")
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    question = "台南現在幾度？超過 25 度就嗶兩聲"
+    cases = [("A1", "把燈打開"), ("A2", question),
+             ("A3", "CPU 超過 80 度就開燈"), ("B1", "讓 LED 閃三次")]
+    cases += [(group + str(i), question) for group in ("C", "D") for i in range(1, 4)]
+    for label, prompt in cases:
+        if any(row["id"] == label for row in rows):
+            continue
+        available = [t for t in TOOLS if t != get_weather] if label[0] in "CD" else TOOLS
+        instruction = SYSTEM_INSTRUCTION + ("\n" + FIX if label.startswith("D") else "")
+        print(f"\n[{label}] 模擬模式｜{MODEL}｜" + ("修改後" if label.startswith("D") else "原始指令"))
+        print("可用工具：" + "、".join(t.__name__ for t in available))
+        input("按 Enter 送出，Ctrl+C 暫停。請先截取上一題的畫面。")
+        chat = client.chats.create(model=MODEL, config=types.GenerateContentConfig(
+            tools=available, system_instruction=instruction))
+        print("你：" + prompt)
+        TRACE = []
+        try:
+            answer = chat.send_message(prompt).text
+            if not answer:
+                print("沒有文字回覆，請重跑本題。")
+                return
+            print("AI：" + answer)
+            rows.append(dict(id=label, question=prompt, calls=TRACE, answer=answer, model=MODEL))
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.replace(path)
+        except (errors.APIError, OSError) as exc:
+            print("連線或寫檔失敗，請檢查環境後續跑。", getattr(exc, "code", type(exc).__name__))
+            return
+        finally:
+            TRACE = None
+    print("實驗已完成，請匯入 lab10_results.json。")
 
 
 # ============================================================
@@ -145,6 +211,9 @@ TOOLS = [set_led, beep, morse, get_pi_status, get_weather]
 # ============================================================
 def main():
     global buzzer_pwm
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--experiment", action="store_true", help="模擬模式逐題測試並存檔")
+    args = parser.parse_args()
     load_dotenv()
     api_key = os.getenv("GEMINI_API_KEY") or getpass("請輸入 Gemini API Key：").strip()
     client = genai.Client(api_key=api_key)
@@ -152,7 +221,7 @@ def main():
     # 提供工具清單給 Gemini，由 Gemini 選擇要呼叫的工具
     chat = client.chats.create(
         model=MODEL,
-        config=types.GenerateContentConfig(tools=TOOLS, system_instruction=SYSTEM_INSTRUCTION),
+        config=types.GenerateContentConfig(tools=TOOLS, system_instruction=SYSTEM_INSTRUCTION + "\n" + FIX),
     )
 
     print("=== Lab10 樹莓派 AI Agent ===")
@@ -161,6 +230,12 @@ def main():
     print("輸入 exit 結束\n")
 
     try:
+        if args.experiment:
+            if not SIMULATE:
+                print("請將兩個腳位設回 None 再進行實驗。")
+                return
+            experiment(client)
+            return
         while True:
             text = input("你：").strip()
             if text.lower() in ("exit", "quit"):
