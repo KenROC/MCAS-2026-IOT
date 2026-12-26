@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>霓虹猜拳場 • Neon Duel</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header><strong>⚡ NEON DUEL</strong><small id="status">連線中</small></header>
+<section><small>AIoT　 /　 RASPBERRY PI 4</small><h1>霓虹猜拳場</h1>剪刀・石頭・布　 /　 先贏兩回合獲勝</section>
+<div class="arena">
+<article><b>玩家　P1 <i id="p">0</i></b><div class="screen">
+<video autoplay muted playsinline hidden></video><canvas width="640" height="480" hidden></canvas>
+<div id="hand">✌</div></div><footer id="label">準備出拳</footer></article>
+<em id="vs">VS</em>
+<article><b>電腦　CPU <i id="c">0</i></b><div class="screen"><div id="cpu">?</div></div><footer id="other">等待開局</footer></article>
+</div>
+<h2 id="message" aria-live="polite">選擇對戰方式</h2>
+<div id="controls"><button id="camera">開啟鏡頭</button><button id="manual">手動出拳</button><button hidden id="go">開始倒數</button></div>
+<div id="moves" hidden><button data-m="scissors">✌ 剪刀</button><button data-m="rock">✊ 石頭</button><button data-m="paper">✋ 布</button></div>
+<button id="reset">↻　重新開始</button>
+</main><script type="module" src="game.js"></script></html>
